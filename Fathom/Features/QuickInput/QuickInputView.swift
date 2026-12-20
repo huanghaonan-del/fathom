@@ -10,6 +10,9 @@ struct QuickInputView: View {
     @State private var text = ""
     @State private var kind: AnalysisKind = .sentence
     @State private var presentFlow = false
+    /// 每次「开始解析」都换一个新值，配合 AnalysisFlowView 的 .id 用：
+    /// 否则第二次解析可能沿用上一次的 @State 结果。
+    @State private var flowToken = UUID()
     /// 粘贴进来的其实是「保存链接」时，给一句确认。
     @State private var savedNotice = false
     @FocusState private var focused: Bool
@@ -50,6 +53,7 @@ struct QuickInputView: View {
                                 savedNotice = true
                                 return
                             }
+                            flowToken = UUID()
                             presentFlow = true
                         } label: {
                             Label("开始解析", systemImage: "sparkles")
@@ -93,6 +97,7 @@ struct QuickInputView: View {
                     showsCloseButton: true,
                     onClose: { presentFlow = false }
                 )
+                .id(flowToken)
                 .presentationDetents([.fraction(0.62), .large])
                 .presentationDragIndicator(.visible)
             }

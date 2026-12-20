@@ -50,6 +50,8 @@ struct RootView: View {
     let store: VocabularyStore
 
     @State private var deepLink: DeepLinkRequest?
+    /// 已经收到、但现在还弹不出来的请求：旧解析页正在收起时先存这里。
+    @State private var pendingRequest: DeepLinkRequest?
     @State private var selectedTab: Int = 0
 
     var body: some View {
@@ -62,7 +64,7 @@ struct RootView: View {
                 .tabItem { Label("设置", systemImage: "gearshape") }
                 .tag(1)
         }
-        .sheet(item: $deepLink) { request in
+        .sheet(item: $deepLink, onDismiss: sheetDismissed) { request in
             AnalysisFlowView(
                 text: request.text,
                 kind: request.kind,
@@ -71,6 +73,10 @@ struct RootView: View {
                 showsCloseButton: true,
                 onClose: { deepLink = nil }
             )
+            // 关键：每次请求都有一个新 id，让 SwiftUI 建一张全新的解析页。
+            // 没有这一行，它会沿用上一句的 @State viewModel（结果、已开始标记都在里面），
+            // 所以收起再弹出来看到的还是上一句。
+            .id(request.id)
             .presentationDetents([.fraction(0.62), .large])
             .presentationDragIndicator(.visible)
         }
@@ -87,16 +93,31 @@ struct RootView: View {
         }
     }
 
-    /// 半屏已经开着时又来一次请求：先收起旧的，等收起动画结束再弹新的，
-    /// 否则 SwiftUI 会忽略这次赋值，看起来像「点了没反应」。
+    /// 新请求进来时怎么处理：
+    ///
+    /// - 解析页没开着 → 直接开。
+    /// - 解析页已经开着 → 不能只是换掉 deepLink 的值：SwiftUI 会让同一个
+    ///   AnalysisFlowView 继续活着，它的 @State viewModel 里还是上一句的结果，
+    ///   `didAutoStart` 也已经是 true，于是新句子根本不会开始解析。
+    ///   所以先把旧页收起来，等它真正关闭（onDismiss）再弹新的一页。
     private func present(_ request: DeepLinkRequest) {
-        guard deepLink != nil else {
+        if deepLink == nil && pendingRequest == nil {
             deepLink = request
             return
         }
-        deepLink = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            deepLink = request
+        pendingRequest = request
+        if deepLink != nil {
+            deepLink = nil
+        }
+    }
+
+    /// 旧解析页已经收起来了：如果这期间有新请求，现在把它弹出来。
+    private func sheetDismissed() {
+        guard let pending = pendingRequest else { return }
+        pendingRequest = nil
+        // 放到下一轮 runloop，避开「正在 dismiss 时不能马上 present」的时机问题。
+        DispatchQueue.main.async {
+            deepLink = pending
         }
     }
 
